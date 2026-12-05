@@ -6,14 +6,14 @@ MoonRQA 将有限时间序列或多维状态轨迹转换为递归矩阵，计算
 
 ## 安装与环境
 
-版本 `0.1.4`（数值与 SVG 边界修复版；公共 API 不变），模块 `kekeshuo/moonrqa`，MIT 许可。项目固定验证 MoonBit 工具链：`moon 0.1.20261119`、`moonc 0.10.22+124d61d05`、`moonrun 0.1.20261119`（moonc 不低于比赛要求的 `0.10.16`）。GitHub CI 对三个版本均执行精确断言。MoonCakes 的公开包清单不提供服务端编译器版本，因此这里声明的是项目 CI 的验证工具链，不代表 MoonCakes 服务端实际版本。生产库只依赖该工具链的官方 core。CI 在 Ubuntu 24.04 分别检查、构建、测试并运行 wasm-gc、wasm、js、native；JS 需要 Node.js 22，native 需要平台 C 编译器。Windows 没有 C 编译器时仍可使用前三种目标。
+版本 `0.1.5`（修复公开数组别名泄露；三个内部数组字段不再公开），模块 `kekeshuo/moonrqa`，MIT 许可。项目固定验证 MoonBit 工具链：`moon 0.1.20261119`、`moonc 0.10.22+124d61d05`、`moonrun 0.1.20261119`（moonc 不低于比赛要求的 `0.10.16`）。GitHub CI 对三个版本均执行精确断言。MoonCakes 的公开包清单不提供服务端编译器版本，因此这里声明的是项目 CI 的验证工具链，不代表 MoonCakes 服务端实际版本。生产库只依赖该工具链的官方 core。CI 在 Ubuntu 24.04 分别检查、构建、测试并运行 wasm-gc、wasm、js、native；JS 需要 Node.js 22，native 需要平台 C 编译器。Windows 没有 C 编译器时仍可使用前三种目标。
 
 在一个空目录初始化消费者，安装精确版本：
 
 ```sh
 moon new demo
 cd demo
-moon add kekeshuo/moonrqa@0.1.4
+moon add kekeshuo/moonrqa@0.1.5
 ```
 
 在 `moon.pkg` 加入：
@@ -98,6 +98,19 @@ ignore(best)
 
 正滞后 `k` 比较 `A[i]` 与 `B[i+k]`。并列时先选支持点更多的滞后，再选绝对值更小、最后有符号值更小的滞后；无有效可比较点则返回 `None`。交叉分析不自动推断时钟、采样率、插值或因果关系。
 
+## 所有权与升级说明
+
+`Trajectory` 与 `Recurrence` 是经校验的只读快照：内部 `values`、`bits`、`mask` 使用字段级 `priv` 隐藏，外部包不能读取、模式匹配或通过嵌套 `RateSelection.matrix` 取得底层可变数组。只读的尺寸标量仍可读取；外部包不能构造或用记录更新伪造这两个类型。
+
+**从 0.1.4 及以前升级**：以前这些数组字段意外可见，调用者可静默破坏轨迹、递归点和统计分母；本版有意封闭该不安全访问。读取坐标请用 `rows()` / `point()`，读取矩阵请用 `rows()` / `cell()` / `shape()`，修改数据后须重新调用 `trajectory()` 或 `recurrence_from_rows()` 校验。数组输入、上述数组输出、距离矩阵及直方图均是独立快照；修改、缩短或清空它们不改变已构造对象及其统计。无需修改使用公开方法的代码。此修复不改变数学定义或统计算法。
+
+`tools/ownership` 是独立包边界的可运行回归；`verify_public_ownership.py` 在临时模块中先检查、构建和运行正例，再检查 12 个负例的明确编译诊断，覆盖直接读取、改写／缩短、模式匹配、嵌套掩码及记录更新，不把任意编译失败当作通过。
+
+```sh
+moon run tools/ownership --target wasm-gc --deny-warn
+python scripts/verify_public_ownership.py --target wasm-gc
+```
+
 ## 统计约定与已知限制
 
 - 阈值判断为 `distance <= threshold`。自递归排除 `abs(i-j) <= theiler`，所以 `theiler=0` 也排除主对角线；交叉矩阵默认不排除任何位置，需要时显式调用 `exclude_band`。
@@ -120,7 +133,7 @@ python scripts/verify_workflows.py --target wasm-gc
 python scripts/verify_oracle.py --target wasm-gc
 ```
 
-使用 `--target wasm-gc`、`wasm`、`js`、`native` 选择后端。CI 覆盖四个后端的 check/build/test、三个完整工作流、独立预言机和格式／接口检查，见 [ci.yml](.github/workflows/ci.yml)。
+使用 `--target wasm-gc`、`wasm`、`js`、`native` 选择后端。CI 覆盖四个后端的 check/build/test、三个完整工作流、独立预言机、公开所有权边界（含编译负例）和格式／接口检查，见 [ci.yml](.github/workflows/ci.yml)。
 
 当前 33 项 MoonBit 测试覆盖正常路径、数值与资源边界、输入所有权、三值掩码、线段端点、统计分母及报告格式。独立 Python 预言机不调用库实现作为预期值：穷举 21,297 个 1×1 至 3×3 的三值矩阵，比较四种直方图及三个下限下的 63,891 份摘要，另验证 384 个轨迹／距离／目标阈值案例。命令会校验样本数并在任何不一致时失败；这是有界正确性证据，不是全输入证明或代码覆盖率百分比。
 

@@ -43,6 +43,8 @@ jobs:
         run: python scripts/verify_workflows.py --target "${{ matrix.target }}"
       - name: Verify Chinese README code
         run: moon run tools/readme --target "${{ matrix.target }}" --deny-warn
+      - name: Verify external ownership and private-field diagnostics
+        run: python scripts/verify_public_ownership.py --target "${{ matrix.target }}"
       - name: Independent exhaustive oracle
         run: python scripts/verify_oracle.py --target "${{ matrix.target }}"
       - if: matrix.target == 'wasm-gc'

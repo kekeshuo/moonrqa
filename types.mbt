@@ -28,12 +28,13 @@ fn valid_number(x : Double) -> Bool {
 }
 
 ///|
-/// Owns a row-major snapshot; mutation of inputs cannot change analysis.
+/// Validated row-major snapshot; never expose the mutable backing array.
+/// Use rows()/point() for independent copies, then trajectory() to revalidate edits.
 #derive(Debug, Eq)
 pub struct Trajectory {
   samples : Int32
   dimensions : Int32
-  values : Array[Double]
+  priv values : Array[Double]
 }
 
 ///|

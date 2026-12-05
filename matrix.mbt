@@ -1,11 +1,12 @@
 ///|
 /// Missing/excluded cells are distinct from nonrecurrent eligible cells.
+/// Both backing arrays are private: changing either would invalidate counts and shape.
 #derive(Debug, Eq)
 pub struct Recurrence {
   height : Int32
   width : Int32
-  bits : Array[Bool]
-  mask : Array[Bool]
+  priv bits : Array[Bool]
+  priv mask : Array[Bool]
 }
 
 ///|

@@ -115,8 +115,7 @@ pub fn RateSelection::to_repr(Self) -> @debug.Repr
 pub struct Recurrence {
   height : Int32
   width : Int32
-  bits : Array[Bool]
-  mask : Array[Bool]
+  // private fields
 }
 pub fn Recurrence::block_densities(Self, Int32, Int32) -> Result[Array[BlockDensity], RqaError]
 pub fn Recurrence::cell(Self, Int32, Int32) -> Result[Bool?, RqaError]
@@ -184,7 +183,7 @@ pub fn ThresholdSummary::to_repr(Self) -> @debug.Repr
 pub struct Trajectory {
   samples : Int32
   dimensions : Int32
-  values : Array[Double]
+  // private fields
 }
 pub fn Trajectory::decimate(Self, Int32, Int32) -> Result[Self, RqaError]
 pub fn Trajectory::detrend(Self) -> Result[Self, RqaError]
