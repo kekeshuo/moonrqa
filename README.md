@@ -6,26 +6,27 @@ MoonRQA 将有限时间序列或多维状态轨迹转换为递归矩阵，计算
 
 ## 安装与环境
 
-版本 `0.1.5`（修复公开数组别名泄露；三个内部数组字段不再公开），模块 `kekeshuo/moonrqa`，MIT 许可。项目固定验证 MoonBit 工具链：`moon 0.1.20261119`、`moonc 0.10.22+124d61d05`、`moonrun 0.1.20261119`（moonc 不低于比赛要求的 `0.10.16`）。GitHub CI 对三个版本均执行精确断言。MoonCakes 的公开包清单不提供服务端编译器版本，因此这里声明的是项目 CI 的验证工具链，不代表 MoonCakes 服务端实际版本。生产库只依赖该工具链的官方 core。CI 在 Ubuntu 24.04 分别检查、构建、测试并运行 wasm-gc、wasm、js、native；JS 需要 Node.js 22，native 需要平台 C 编译器。Windows 没有 C 编译器时仍可使用前三种目标。
+版本 `0.1.6`（保留 JSON 输入深度限制并兼容 MoonBit 1.0），模块 `kekeshuo/moonrqa`，MIT 许可。项目固定验证 MoonBit 工具链：`moon 0.1.20261207`、`moonc 1.0.0-rc2+ca74ebe6d`、`moonrun 0.1.20261207`。GitHub CI 对三个版本均执行精确断言。MoonCakes 的公开包清单不提供服务端编译器版本，因此这里声明的是项目 CI 的验证工具链，不代表 MoonCakes 服务端实际版本。生产库只依赖该工具链的官方 core。CI 在 Ubuntu 24.04 分别检查、构建、测试并运行 wasm-gc、wasm、js、native；JS 需要 Node.js 22，native 需要平台 C 编译器。Windows 没有 C 编译器时仍可使用前三种目标。
 
 在一个空目录初始化消费者，安装精确版本：
 
 ```sh
 moon new demo
 cd demo
-moon add kekeshuo/moonrqa@0.1.5
+moon add kekeshuo/moonrqa@0.1.6
 ```
 
-在 `moon.pkg` 加入：
+将示例项目根目录的 `moon.pkg` 替换为：
 
 ```moonbit
 import {
   "kekeshuo/moonrqa" @rqa,
 }
-options("is-main": true)
+
+pkgtype(kind: "executable")
 ```
 
-将下面代码保存为 `main.mbt`，删除初始化模板中冲突的示例文件，然后执行 `moon run .`：
+在新建的 `demo` 中移出初始化模板的示例源码、测试、`README.mbt.md` 和 `cmd` 目录，保留 `moon.mod`。将下面代码保存为根目录的 `main.mbt`，执行 `moon run .`：
 
 ```moonbit
 fn main {
@@ -135,7 +136,7 @@ python scripts/verify_oracle.py --target wasm-gc
 
 使用 `--target wasm-gc`、`wasm`、`js`、`native` 选择后端。CI 覆盖四个后端的 check/build/test、三个完整工作流、独立预言机、公开所有权边界（含编译负例）和格式／接口检查，见 [ci.yml](.github/workflows/ci.yml)。
 
-当前 33 项 MoonBit 测试覆盖正常路径、数值与资源边界、输入所有权、三值掩码、线段端点、统计分母及报告格式。独立 Python 预言机不调用库实现作为预期值：穷举 21,297 个 1×1 至 3×3 的三值矩阵，比较四种直方图及三个下限下的 63,891 份摘要，另验证 384 个轨迹／距离／目标阈值案例。命令会校验样本数并在任何不一致时失败；这是有界正确性证据，不是全输入证明或代码覆盖率百分比。
+当前 34 项 MoonBit 测试覆盖正常路径、数值与资源边界、输入所有权、三值掩码、线段端点、统计分母及报告格式。独立 Python 预言机不调用库实现作为预期值：穷举 21,297 个 1×1 至 3×3 的三值矩阵，比较四种直方图及三个下限下的 63,891 份摘要，另验证 384 个轨迹／距离／目标阈值案例。命令会校验样本数并在任何不一致时失败；这是有界正确性证据，不是全输入证明或代码覆盖率百分比。
 
 ## 许可、参考与 AI 使用
 

@@ -12,13 +12,47 @@ pub fn trajectory_json(text : String) -> Result[Trajectory, RqaError] {
   if text.length() > 2097152 {
     return Err(Limit("JSON text size"))
   }
-  let json = @json.parse(text, max_nesting_depth=4, reject_duplicate_keys=true) catch {
+  if json_exceeds_nesting_limit(text) {
+    return Err(Invalid("trajectory JSON syntax/depth"))
+  }
+  let json = @json.parse(text, reject_duplicate_keys=true) catch {
     _ => return Err(Invalid("trajectory JSON syntax/depth"))
   }
   let rows : Array[Array[Double]] = @json.from_json(json) catch {
     _ => return Err(Invalid("trajectory JSON must be numeric rows"))
   }
   trajectory(rows)
+}
+
+///|
+fn json_exceeds_nesting_limit(text : String) -> Bool {
+  let mut depth = 0
+  let mut in_string = false
+  let mut escaped = false
+  for ch in text.iter() {
+    if in_string {
+      if escaped {
+        escaped = false
+      } else if ch == '\\' {
+        escaped = true
+      } else if ch == '"' {
+        in_string = false
+      }
+    } else {
+      match ch {
+        '"' => in_string = true
+        '[' | '{' => {
+          depth += 1
+          if depth > 4 {
+            return true
+          }
+        }
+        ']' | '}' => if depth > 0 { depth -= 1 }
+        _ => ()
+      }
+    }
+  }
+  false
 }
 
 ///|

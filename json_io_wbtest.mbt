@@ -18,6 +18,26 @@ test "JSON roundtrip null undefined values and report schema" {
 }
 
 ///|
+test "trajectory JSON distinguishes depth, syntax and row shape" {
+  for text in ["[[[[0]]]]", "[[\"\\\"[[[{{\"]]", "{\"a\":[[{}]]}"] {
+    assert_true(
+      trajectory_json(text)
+      is Err(Invalid("trajectory JSON must be numeric rows")),
+    )
+  }
+  for
+    text in [
+      "[[[[[0]]]]]", "{\"a\":[[[{}]]]}", "[\"\\\\\",[[[[0]]]]]", "{\"a\":1,\"a\":2}",
+      "[[0]",
+    ] {
+    assert_true(
+      trajectory_json(text) is Err(Invalid("trajectory JSON syntax/depth")),
+    )
+  }
+  assert_eq(trajectory_json("[[-2.5e1],[0]]").unwrap().rows(), [[-25.0], [0.0]])
+}
+
+///|
 test "summary optionals serialize as scalar or null rather than tagged arrays" {
   let q = recurrence_from_rows([[1]]).unwrap().quantify(1, 1).unwrap()
   let json = q.to_json()

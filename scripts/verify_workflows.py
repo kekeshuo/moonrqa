@@ -18,6 +18,7 @@ def verify(root, target):
     assert signal['report']['summary']['recurrent'] == 18
     assert signal['report']['summary']['eligible'] == 42
     assert abs(signal['report']['summary']['recurrence_rate']-3/7) < 1e-12
+    assert abs(signal['report']['summary']['determinism']-8/9) < 1e-12
     svg = ET.fromstring(signal['svg'])
     assert svg.tag == '{http://www.w3.org/2000/svg}svg'
     assert svg.attrib['width'] == '56'
@@ -26,8 +27,15 @@ def verify(root, target):
     assert len(windows) == 2
     assert [float(w['recurrence_rate']) for w in windows] == [1.0, 0.0]
     assert [(int(w['start']), int(w['stop'])) for w in windows] == [(0, 4), (4, 8)]
+    for metric in ('determinism', 'laminarity'):
+        assert [float(row[metric]) for row in windows] == [10/12, 0.0]
     scan = list(csv.DictReader(io.StringIO(reports['regime']['thresholds_csv'])))
+    assert [float(row['threshold']) for row in scan] == [0.0, 1.0, 4.0]
     assert [int(s['recurrent']) for s in scan] == [12, 26, 56]
+    assert [int(row['eligible']) for row in scan] == [56, 56, 56]
+    assert [float(row['recurrence_rate']) for row in scan] == [12/56, 26/56, 1.0]
+    assert [float(row['determinism']) for row in scan] == [10/12, 24/26, 54/56]
+    assert [float(row['laminarity']) for row in scan] == [10/12, 18/26, 54/56]
     coupling = reports['coupling']
     assert coupling['best_lag'] == 1
     assert coupling['jaccard'] == 1.0

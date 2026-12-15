@@ -14,6 +14,10 @@ def verify(root):
         raise ValueError("README install version differs from module release")
     if "版本 `" + version + "`" not in readme:
         raise ValueError("README release description differs from manifest")
+    example_package = (root / "tools/readme/moon.pkg").read_text(encoding="utf-8")
+    snippets = re.findall(r"^```moonbit\n(.*?)^```", readme, re.M | re.S)
+    if not snippets or snippets[0].strip() != example_package.strip():
+        raise ValueError("README moon.pkg differs from the compiled quickstart")
     return {"module": module, "version": version, "readme_version_consistent": True}
 
 
