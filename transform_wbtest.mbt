@@ -43,3 +43,32 @@ test "detrending preserves a small observation between opposite large endpoints"
   assert_true((residual[1][0] - 2.0 / 3.0).abs() < 1.0e-12)
   assert_true((residual[2][0] + 1.0 / 3.0).abs() < 1.0e-12)
 }
+
+///|
+test "zero fitted trend preserves mixed scales in either direction" {
+  for (large, small) in [(1.0e17, 1.0), (1.0, 1.0e-17)] {
+    let values = [large, -2.0 * large, large, small, -2.0 * small, small]
+    for order in [values, Array::makei(6, index => values[5 - index])] {
+      let original = embed(order, 1, 1).unwrap()
+      let residual = original.detrend().unwrap()
+      assert_eq(residual.rows(), original.rows())
+      assert_eq(
+        recurrence(residual, small * 0.25, Chebyshev, 0, 36).unwrap().counts(),
+        (4, 30),
+      )
+    }
+  }
+  let flat = embed([1.0, -2.0, 1.0, 0.0, 0.0, 0.0], 1, 1).unwrap()
+  assert_eq(flat.detrend().unwrap(), flat)
+}
+
+///|
+test "nonzero fitted trend retains small residuals after cancellation" {
+  let source = embed([1.0e17, -2.0e17, 1.0e17, 1.0, 2.0, 3.0], 1, 1).unwrap()
+  let residual = source.detrend().unwrap()
+  assert_eq(residual.slice(3, 3).unwrap().rows(), [
+    [-11.0 / 35.0],
+    [2.0 / 35.0],
+    [3.0 / 7.0],
+  ])
+}

@@ -44,76 +44,101 @@ pub fn Trajectory::decimate(
 }
 
 ///|
+fn add_integer_product(
+  total : Double,
+  value : Double,
+  factor : Double,
+  tail : Array[Double],
+) -> Double {
+  let split = 134217729.0 * value
+  let upper = split - (split - value)
+  let next = accumulate_expansion(total, upper * factor, tail)
+  accumulate_expansion(next, (value - upper) * factor, tail)
+}
+
+///|
+fn divide_residual(
+  total : Double,
+  tail : Array[Double],
+  high : Double,
+  low : Double,
+) -> Double {
+  let denominator = high + low
+  let estimate = rounded_sum(total, tail) / denominator
+  if estimate == 0.0 {
+    return 0.0
+  }
+  let partial = add_integer_product(total, -estimate, high, tail)
+  let remainder = add_integer_product(partial, -estimate, low, tail)
+  let error = rounded_sum(remainder, tail)
+  if error == 0.0 {
+    return estimate
+  }
+  let bits = estimate.reinterpret_as_uint64()
+  let neighbor = if (error > 0.0) == (estimate > 0.0) {
+    (bits + 1UL).reinterpret_as_double()
+  } else {
+    (bits - 1UL).reinterpret_as_double()
+  }
+  let midpoint = (estimate - neighbor) * (denominator / 2.0)
+  let offset = rounded_sum(
+    accumulate_expansion(remainder, midpoint, tail),
+    tail,
+  )
+  if offset == 0.0 {
+    if (bits & 1UL) == 0UL {
+      estimate
+    } else {
+      neighbor
+    }
+  } else if (offset > 0.0) == (error > 0.0) {
+    neighbor
+  } else {
+    estimate
+  }
+}
+
+///|
 /// Remove a least-squares line against integer sample index, independently per coordinate.
 /// This is preprocessing, not a forecast. The returned trajectory owns its buffer.
 pub fn Trajectory::detrend(self : Trajectory) -> Result[Trajectory, RqaError] {
-  let output = self.values.copy()
-  let center = (self.samples - 1).to_double() / 2.0
-  let mut xx = 0.0
-  for i in 0..<self.samples {
-    let x = i.to_double() - center
-    xx += x * x
+  let output = Array::make(self.values.length(), 0.0)
+  let samples = self.samples
+  if samples <= 2 {
+    return Ok({ samples, dimensions: self.dimensions, values: output, })
   }
-  for k in 0..<self.dimensions {
-    let anchor = self.values[k]
-    let end = self.values[(self.samples - 1) * self.dimensions + k]
-    let step = (end - anchor) / (self.samples - 1).max(1).to_double()
-    let split = 134217729.0 * step
-    let upper = split - (split - step)
-    let lower = step - upper
-    let mut magnitude = 0.0
-    for i in 0..<self.samples {
-      let index = i * self.dimensions + k
-      let current = self.values[index]
-      let delta = current - anchor
-      let delta_error = addition_error(current, -anchor, delta)
-      let position = i.to_double()
-      let trend = step * position
-      let trend_error = upper * position - trend + lower * position
-      output[index] = delta - trend + (delta_error - trend_error)
-      magnitude = magnitude.max(output[index].abs())
+  let span = (samples * samples - 1).to_double()
+  let denominator = samples.to_double() * span
+  let high = (denominator / 65536.0).to_int().to_double() * 65536.0
+  let low = denominator - high
+  for axis in 0..<self.dimensions {
+    let constant_tail = []
+    let moment_tail = []
+    let mut constant = 0.0
+    let mut moment = 0.0
+    for row in 0..<samples {
+      let value = self.values[row * self.dimensions + axis]
+      let position = (2 * row + 1 - samples).to_double()
+      constant = add_integer_product(constant, value, -span, constant_tail)
+      moment = add_integer_product(moment, value, position, moment_tail)
     }
-    if magnitude == 0.0 || self.samples <= 2 {
-      for i in 0..<self.samples {
-        output[i * self.dimensions + k] = 0.0
+    moment_tail.push(moment)
+    for row in 0..<samples {
+      let index = row * self.dimensions + axis
+      let value = self.values[index]
+      let factor = (-3 * (2 * row + 1 - samples)).to_double()
+      let tail = constant_tail.copy()
+      let mut total = add_integer_product(constant, value, high, tail)
+      total = add_integer_product(total, value, low, tail)
+      for part in moment_tail {
+        total = add_integer_product(total, part, factor, tail)
       }
-      continue
-    }
-    // Fit in centered, scaled coordinates: dividing raw subnormal values
-    // before centering can erase the mean and leave a spurious residual.
-    // A power-of-two scale avoids extra rounding of exactly linear data.
-    // Clamp subnormal exponents to the smallest normal scale.
-    let exponent = ((magnitude.reinterpret_as_uint64() >> 52).to_int() - 1023).max(
-      -1022,
-    )
-    let scale = @math.scalbn(1.0, exponent)
-    let mut sum = 0.0
-    let mut adjustment = 0.0
-    for i in 0..<self.samples {
-      let delta = output[i * self.dimensions + k] / scale
-      let next = sum + delta
-      adjustment += addition_error(sum, delta, next)
-      sum = next
-    }
-    let mean = (sum + adjustment) / self.samples.to_double()
-    let mut xy = 0.0
-    let mut error = 0.0
-    for i in 0..<self.samples {
-      let centered = output[i * self.dimensions + k] / scale - mean
-      let term = (i.to_double() - center) * centered
-      let next = xy + term
-      error += addition_error(xy, term, next)
-      xy = next
-    }
-    let slope = (xy + error) / xx
-    for i in 0..<self.samples {
-      let centered = output[i * self.dimensions + k] / scale - mean
-      let value = (centered - slope * (i.to_double() - center)) * scale
-      if !valid_number(value) {
+      let residual = divide_residual(total, tail, high, low)
+      if !valid_number(residual) {
         return Err(Numeric("detrending exceeds coordinate range"))
       }
-      output[i * self.dimensions + k] = value
+      output[index] = residual
     }
   }
-  Ok({ samples: self.samples, dimensions: self.dimensions, values: output, })
+  Ok({ samples, dimensions: self.dimensions, values: output, })
 }

@@ -104,11 +104,7 @@ pub fn lags_csv(profile : Array[LagPoint]) -> Result[String, RqaError] {
   let out = StringBuilder()
   out.write_string("lag,recurrent,eligible,rate\n")
   for row in profile {
-    if row.lag < -4096 ||
-      row.lag > 4096 ||
-      row.recurrent < 0 ||
-      row.eligible < row.recurrent ||
-      row.eligible > 4096 {
+    if !row.valid_counts() {
       return Err(Invalid("lag report counts"))
     }
     // Recompute ratio to avoid trusting externally constructed summary fields.

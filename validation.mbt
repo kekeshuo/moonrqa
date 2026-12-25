@@ -48,6 +48,72 @@ fn matches_histogram(
 }
 
 ///|
+fn possible_counts(
+  counts : Array[Int32],
+  span : Int32,
+  deficit : Int32,
+) -> Bool {
+  let last = counts.length() - 1
+  if last == 1 {
+    return counts.any(count => deficit % count == 0 && deficit / count <= span)
+  }
+  let mut smallest = 0
+  let mut largest = 0
+  let mut divisor = 0
+  for index, count in counts {
+    smallest += index * count
+    if index < last {
+      largest += (span - index) * count
+    }
+    let mut rest = count
+    while rest != 0 {
+      let next = divisor % rest
+      divisor = rest
+      rest = next
+    }
+  }
+  deficit >= smallest && deficit <= largest && deficit % divisor == 0
+}
+
+///|
+fn matches_frequencies(
+  counts : Array[Int32],
+  remaining : Int32,
+  span : Int32,
+  deficit : Int32,
+  lines : Double,
+  entropy : Double,
+) -> Bool {
+  if remaining == 0 {
+    return entropy.abs() <= 1.0e-12 && possible_counts(counts, span, deficit)
+  }
+  if counts.length() > span || entropy < -1.0e-12 {
+    return false
+  }
+  let limit = if counts.is_empty() {
+    remaining - 1
+  } else {
+    counts[counts.length() - 1].min(remaining)
+  }
+  for count in 1..<=limit {
+    counts.push(count)
+    let found = matches_frequencies(
+      counts,
+      remaining - count,
+      span,
+      deficit,
+      lines,
+      entropy - entropy_part(count, lines),
+    )
+    ignore(counts.pop())
+    if found {
+      return true
+    }
+  }
+  false
+}
+
+///|
 fn valid_lines(
   recurrent : Int32,
   fraction : Double,
@@ -110,15 +176,26 @@ fn valid_lines(
       entropy,
     )
   }
+  if lines <= 16.0 {
+    return matches_frequencies(
+      [],
+      lines.to_int(),
+      span,
+      deficit.to_int(),
+      lines,
+      entropy,
+    )
+  }
   let least_entropy = entropy_part(1, lines) +
     entropy_part(lines.to_int() - 1, lines)
-  if lines <= 3.0 {
-    return (entropy - least_entropy).abs() <= 1.0e-12 ||
-      (lines == 3.0 && (entropy - @math.ln(lines)).abs() <= 1.0e-12)
+  if (entropy - least_entropy).abs() <= 1.0e-12 {
+    return deficit <= span.to_double() ||
+      excess.to_int() % (lines.to_int() - 1) == 0
   }
+  let next_entropy = entropy_part(2, lines) +
+    entropy_part(lines.to_int() - 2, lines)
   let categories = lines.min(span.to_double() + 1.0)
-  entropy + 1.0e-12 >= least_entropy &&
-  entropy <= @math.ln(categories) + 1.0e-12
+  entropy + 1.0e-12 >= next_entropy && entropy <= @math.ln(categories) + 1.0e-12
 }
 
 ///|

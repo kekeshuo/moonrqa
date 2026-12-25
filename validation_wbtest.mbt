@@ -57,6 +57,55 @@ test "validate exported public records and hard matrix shape ceilings" {
 }
 
 ///|
+test "three long lines must admit the reported entropy" {
+  let rows = Array::makei(65, index => {
+    [if index == 10 || index == 24 { 0 } else { 1 }]
+  })
+  let summary = recurrence_from_rows(rows).unwrap().quantify(1, 1).unwrap()
+  assert_eq(summary.validate(), Ok(()))
+  let repeated = 0.6365141682948128
+  let invalid = { ..summary, vertical_entropy: repeated, }
+  assert_true(invalid.validate() is Err(_))
+  assert_true(thresholds_csv([{ threshold: 0.0, summary: invalid, }]) is Err(_))
+  for points in [64, 85] {
+    assert_true(
+      valid_lines(points, 1.0, 40, Some(points.to_double() / 3.0), repeated),
+    )
+    assert_true(
+      valid_lines(
+        points,
+        1.0,
+        40,
+        Some(points.to_double() / 3.0),
+        @math.ln(3.0),
+      ),
+    )
+  }
+  assert_false(valid_lines(118, 1.0, 40, Some(118.0 / 3.0), @math.ln(3.0)))
+}
+
+///|
+test "four long lines must respect integer multiplicities" {
+  let rows = Array::makei(68, index => {
+    [if index == 5 || index == 13 || index == 27 { 0 } else { 1 }]
+  })
+  let summary = recurrence_from_rows(rows).unwrap().quantify(1, 1).unwrap()
+  assert_eq(summary.validate(), Ok(()))
+  for entropy in [0.5623351446188083, 0.6, @math.ln(2.0)] {
+    let changed = { ..summary, vertical_entropy: entropy, }
+    assert_true(changed.validate() is Err(_))
+    assert_true(
+      thresholds_csv([{ threshold: 0.0, summary: changed, }]) is Err(_),
+    )
+  }
+  assert_true(valid_lines(64, 1.0, 40, Some(16.0), 0.5623351446188083))
+  assert_true(valid_lines(100, 1.0, 40, Some(25.0), @math.ln(2.0)))
+  let entropy = entropy_part(1, 21.0) + entropy_part(20, 21.0)
+  assert_true(valid_lines(80, 1.0, 40, Some(80.0 / 21.0), entropy))
+  assert_false(valid_lines(81, 1.0, 40, Some(81.0 / 21.0), entropy))
+}
+
+///|
 test "malformed and numeric resource boundaries" {
   assert_true(trajectory([[1.0e101]]) is Err(_))
   assert_true(trajectory([[], []]) is Err(_))

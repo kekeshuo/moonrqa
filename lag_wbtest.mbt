@@ -10,6 +10,57 @@ test "cross lag sign and unsupported lags" {
 }
 
 ///|
+test "lag support must fit both matrix side and area limits" {
+  let fallback : LagPoint = {
+    lag: 0,
+    recurrent: 3,
+    eligible: 4,
+    rate: Some(0.75),
+  }
+  for
+    (lag, support) in [
+      (4096, 1),
+      (-4096, 1),
+      (4095, 2),
+      (0, 1025),
+      (1, 1024),
+      (-1, 1024),
+    ] {
+    let invalid : LagPoint = {
+      lag,
+      recurrent: support,
+      eligible: support,
+      rate: Some(1.0),
+    }
+    assert_eq(best_lag([invalid, fallback]), Some(0))
+    assert_true(lags_csv([invalid]) is Err(_))
+  }
+  for
+    (lag, support) in [
+      (4095, 1),
+      (-4095, 1),
+      (0, 1024),
+      (-1, 1023),
+      (3840, 256),
+    ] {
+    let valid : LagPoint = {
+      lag,
+      recurrent: support,
+      eligible: support,
+      rate: Some(1.0),
+    }
+    assert_eq(best_lag([valid]), Some(lag))
+    assert_true(lags_csv([valid]) is Ok(_))
+  }
+  let real = recurrence_from_rows([Array::make(4096, 1)])
+    .unwrap()
+    .lag_profile(4095, 4096)
+    .unwrap()
+  assert_true(lags_csv(real) is Ok(_))
+  assert_eq(best_lag(real), Some(4095))
+}
+
+///|
 test "lag comparisons use exact counts after rate validation" {
   let supported : LagPoint = {
     lag: 0,

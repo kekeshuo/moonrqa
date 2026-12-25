@@ -57,17 +57,22 @@ pub fn Recurrence::lag_profile(
 }
 
 ///|
+fn LagPoint::valid_counts(self : LagPoint) -> Bool {
+  self.lag >= -4096 &&
+  self.lag <= 4096 &&
+  self.recurrent >= 0 &&
+  self.eligible >= self.recurrent &&
+  self.eligible <= 4096 - self.lag.abs() &&
+  self.eligible * (self.eligible + self.lag.abs()) <= 1048576
+}
+
+///|
 /// None if every requested lag has no eligible pairs. Ties prefer greater support,
 /// then smaller absolute lag, then the smaller signed lag.
 pub fn best_lag(profile : Array[LagPoint]) -> Int32? {
   let mut best : LagPoint? = None
   for p in profile {
-    if p.lag < -4096 ||
-      p.lag > 4096 ||
-      p.eligible < 1 ||
-      p.eligible > 4096 ||
-      p.recurrent < 0 ||
-      p.recurrent > p.eligible {
+    if !p.valid_counts() || p.eligible == 0 {
       continue
     }
     guard p.rate is Some(rate) else { continue }
