@@ -8,6 +8,32 @@ fn addition_error(left : Double, right : Double, sum : Double) -> Double {
 }
 
 ///|
+fn accumulate_expansion(
+  total : Double,
+  value : Double,
+  tail : Array[Double],
+) -> Double {
+  let mut term = value
+  let mut kept = 0
+  for index in 0..<tail.length() {
+    let combined = term + tail[index]
+    let residual = addition_error(term, tail[index], combined)
+    if residual != 0.0 {
+      tail[kept] = residual
+      kept += 1
+    }
+    term = combined
+  }
+  tail.truncate(kept)
+  let next = total + term
+  let error = addition_error(total, term, next)
+  if error != 0.0 {
+    tail.push(error)
+  }
+  next
+}
+
+///|
 fn rounded_sum(leading : Double, tail : Array[Double]) -> Double {
   let mut total = leading
   for index = tail.length() - 1; index >= 0; index = index - 1 {
@@ -60,24 +86,8 @@ fn point_distance(
   let tail : Array[Double] = []
   for k in 0..<a.dimensions {
     let delta = (a.values[first + k] - b.values[second + k]).abs() * factor
-    let mut term = if metric == Euclidean { delta * delta } else { delta }
-    let mut kept = 0
-    for index in 0..<tail.length() {
-      let combined = term + tail[index]
-      let residual = addition_error(term, tail[index], combined)
-      if residual != 0.0 {
-        tail[kept] = residual
-        kept += 1
-      }
-      term = combined
-    }
-    tail.truncate(kept)
-    let next = total + term
-    let error = addition_error(total, term, next)
-    if error != 0.0 {
-      tail.push(error)
-    }
-    total = next
+    let term = if metric == Euclidean { delta * delta } else { delta }
+    total = accumulate_expansion(total, term, tail)
   }
   let sum = rounded_sum(total, tail)
   match metric {

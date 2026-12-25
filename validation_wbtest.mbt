@@ -1,4 +1,41 @@
 ///|
+test "line entropy must agree with the integral histogram" {
+  let summary = recurrence_from_rows([[1, 1, 1, 1], [1, 1, 0, 0]])
+    .unwrap()
+    .quantify(1, 1)
+    .unwrap()
+  assert_eq(summary.validate(), Ok(()))
+  assert_true((summary.vertical_entropy - @math.ln(2.0)).abs() < 1.0e-12)
+  let altered = { ..summary, vertical_entropy: 0.6, }
+  assert_true(altered.validate() is Err(_))
+  assert_true(thresholds_csv([{ threshold: 0.0, summary: altered, }]) is Err(_))
+}
+
+///|
+test "histogram feasibility must reserve a longest run" {
+  assert_true(!valid_lines(16, 1.0, 5, Some(4.0), 0.0))
+  assert_true(valid_lines(16, 1.0, 5, Some(4.0), @math.ln(2.0)))
+  assert_true(!valid_lines(16, 1.0, 5, Some(4.0), 0.6))
+}
+
+///|
+test "a single black run cannot bound a return gap" {
+  let single = recurrence_from_rows([[1], [1], [0]])
+    .unwrap()
+    .quantify(1, 1)
+    .unwrap()
+  let altered = { ..single, mean_return_gap: Some(1.0), }
+  assert_true(altered.validate() is Err(_))
+  assert_true(thresholds_csv([{ threshold: 0.0, summary: altered, }]) is Err(_))
+  let split = recurrence_from_rows([[1], [0], [1]])
+    .unwrap()
+    .quantify(1, 1)
+    .unwrap()
+  assert_eq(split.mean_return_gap, Some(1.0))
+  assert_eq(split.validate(), Ok(()))
+}
+
+///|
 test "validate exported public records and hard matrix shape ceilings" {
   let q = recurrence_from_rows([[1, 0], [0, 1]])
     .unwrap()
@@ -92,9 +129,9 @@ test "return gap with two recurrent points is one integer run" {
     .unwrap()
   assert_eq(gaps.mean_return_gap, Some(1.5))
   assert_eq(gaps.validate(), Ok(()))
-  assert_true(!valid_gap_mean(1.25, 4, 5))
-  assert_true(valid_gap_mean(1.25, 5, 5))
-  assert_true(valid_gap_mean(524287.0 / 524286.0, 524287, 524287))
+  assert_true(!valid_gap_mean(1.25, 3, 5))
+  assert_true(valid_gap_mean(1.25, 4, 5))
+  assert_true(valid_gap_mean(524287.0 / 524286.0, 524286, 524287))
 }
 
 ///|

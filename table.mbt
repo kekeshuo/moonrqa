@@ -50,7 +50,21 @@ pub fn windows_csv(windows : Array[WindowSummary]) -> Result[String, RqaError] {
       summary.longest_vertical > side {
       return Err(Invalid("window report geometry"))
     }
-    if summary.mean_return_gap is Some(gap) && gap > (side - 2).to_double() {
+    let diagonal = if summary.recurrent == 0 {
+      0
+    } else {
+      summary.longest_diagonal.max(1)
+    }
+    let segments = diagonal + diagonal.max(summary.longest_vertical)
+    let max_gaps = summary.max_vertical_runs() - segments
+    if max_gaps < 0 || summary.longest_vertical > summary.recurrent / 2 {
+      return Err(Invalid("window report line geometry"))
+    }
+    if summary.mean_return_gap is Some(gap) &&
+      (
+        gap > (side - 2).to_double() ||
+        !valid_gap_mean(gap, max_gaps, summary.eligible - summary.recurrent)
+      ) {
       return Err(Invalid("window report return gap"))
     }
     out.write_string(

@@ -57,35 +57,46 @@ pub fn Trajectory::standardize(
   self : Trajectory,
 ) -> Result[Trajectory, RqaError] {
   let output = self.values.copy()
-  for k in 0..<self.dimensions {
-    // Center first, then scale deltas to preserve subnormals and close large
-    // coordinates without overflowing or erasing their variation.
-    let anchor = self.values[k]
+  let count = self.samples.to_double()
+  for axis in 0..<self.dimensions {
+    let tail : Array[Double] = []
+    let mut negative_sum = 0.0
+    for row in 0..<self.samples {
+      negative_sum = accumulate_expansion(
+        negative_sum,
+        -self.values[row * self.dimensions + axis],
+        tail,
+      )
+    }
     let mut scale = 0.0
-    for i in 0..<self.samples {
-      scale = scale.max((self.values[i * self.dimensions + k] - anchor).abs())
+    for row in 0..<self.samples {
+      let index = row * self.dimensions + axis
+      let value = self.values[index]
+      let split = 134217729.0 * value
+      let upper = split - (split - value)
+      let parts = tail.copy()
+      let partial = accumulate_expansion(negative_sum, upper * count, parts)
+      let total = accumulate_expansion(partial, (value - upper) * count, parts)
+      output[index] = rounded_sum(total, parts)
+      scale = scale.max(output[index].abs())
     }
-    let mut mean = 0.0
-    if scale > 0.0 {
-      for i in 0..<self.samples {
-        mean += (self.values[i * self.dimensions + k] - anchor) /
-          scale /
-          self.samples.to_double()
-      }
+    if scale == 0.0 {
+      continue
     }
-    let mut variance = 0.0
-    if scale > 0.0 {
-      for i in 0..<self.samples {
-        let x = (self.values[i * self.dimensions + k] - anchor) / scale - mean
-        variance += x * x / self.samples.to_double()
-      }
+    let squares : Array[Double] = []
+    let mut sum = 0.0
+    for row in 0..<self.samples {
+      let ratio = output[row * self.dimensions + axis] / scale
+      sum = accumulate_expansion(sum, ratio * ratio, squares)
     }
-    let sd = variance.sqrt()
-    for i in 0..<self.samples {
-      output[i * self.dimensions + k] = if scale == 0.0 {
-        0.0
+    let deviation = (rounded_sum(sum, squares) / count).sqrt()
+    let denominator = scale * deviation
+    for row in 0..<self.samples {
+      let index = row * self.dimensions + axis
+      output[index] = if denominator < 2.2250738585072014e-308 {
+        output[index] / scale / deviation
       } else {
-        ((self.values[i * self.dimensions + k] - anchor) / scale - mean) / sd
+        output[index] / denominator
       }
     }
   }

@@ -1,4 +1,53 @@
 ///|
+fn entropy_part(count : Int32, lines : Double) -> Double {
+  if count == 0 {
+    return 0.0
+  }
+  let probability = count.to_double() / lines
+  -probability * @math.ln(probability)
+}
+
+///|
+fn matches_histogram(
+  counts : Array[Int32],
+  longest_bin : Int32,
+  remaining : Int32,
+  largest : Int32,
+  lines : Double,
+  entropy : Double,
+) -> Bool {
+  if remaining == 0 {
+    counts[longest_bin] += 1
+    let mut expected = 0.0
+    for count in counts {
+      expected += entropy_part(count, lines)
+    }
+    counts[longest_bin] -= 1
+    return (entropy - expected).abs() <= 1.0e-12
+  }
+  if counts[0] == 0 {
+    return false
+  }
+  counts[0] -= 1
+  for offset in 1..<=largest.min(remaining) {
+    counts[offset] += 1
+    if matches_histogram(
+        counts,
+        longest_bin,
+        remaining - offset,
+        offset,
+        lines,
+        entropy,
+      ) {
+      return true
+    }
+    counts[offset] -= 1
+  }
+  counts[0] += 1
+  false
+}
+
+///|
 fn valid_lines(
   recurrent : Int32,
   fraction : Double,
@@ -37,20 +86,54 @@ fn valid_lines(
   if points == lines * longest.to_double() {
     return entropy == 0.0
   }
-  let rare = 1.0 / lines
-  let common = 1.0 - rare
-  let least_entropy = -(rare * @math.ln(rare) + common * @math.ln(common))
-  let categories = lines.min(longest.to_double() - minimum + 1.0)
+  let span = longest - minimum.to_int()
+  let excess = points - longest.to_double() - minimum * (lines - 1.0)
+  let deficit = lines * longest.to_double() - points
+  if span == 1 {
+    let short = deficit.to_int()
+    let expected = entropy_part(short, lines) +
+      entropy_part(lines.to_int() - short, lines)
+    return (entropy - expected).abs() <= 1.0e-12
+  }
+  let budget = excess.min(deficit)
+  if budget <= 16.0 {
+    let limit = budget.to_int().min(span)
+    let longest_bin = if deficit <= excess { 0 } else { span.min(limit + 1) }
+    let counts = Array::make(limit.max(longest_bin) + 1, 0)
+    counts[0] = lines.to_int() - 1
+    return matches_histogram(
+      counts,
+      longest_bin,
+      budget.to_int(),
+      limit,
+      lines,
+      entropy,
+    )
+  }
+  let least_entropy = entropy_part(1, lines) +
+    entropy_part(lines.to_int() - 1, lines)
+  if lines <= 3.0 {
+    return (entropy - least_entropy).abs() <= 1.0e-12 ||
+      (lines == 3.0 && (entropy - @math.ln(lines)).abs() <= 1.0e-12)
+  }
+  let categories = lines.min(span.to_double() + 1.0)
   entropy + 1.0e-12 >= least_entropy &&
   entropy <= @math.ln(categories) + 1.0e-12
 }
 
 ///|
-fn valid_gap_mean(gap : Double, recurrent : Int32, white : Int32) -> Bool {
+fn RqaSummary::max_vertical_runs(self : RqaSummary) -> Int32 {
+  guard self.trapping_time is Some(average) else { return self.recurrent }
+  let points = @math.round(self.laminarity * self.recurrent.to_double())
+  self.recurrent - points.to_int() + @math.round(points / average).to_int()
+}
+
+///|
+fn valid_gap_mean(gap : Double, max_gaps : Int32, white : Int32) -> Bool {
   if !finite(gap) || gap < 1.0 || gap > white.min(4094).to_double() {
     return false
   }
-  let limit = (recurrent - 1).min(white).to_double()
+  let limit = max_gaps.min(white).to_double()
   let mut previous = 0.0
   let mut count = 1.0
   let mut quotient = gap
@@ -120,8 +203,17 @@ pub fn RqaSummary::validate(self : RqaSummary) -> Result[Unit, RqaError] {
       }
     _ => return Err(Invalid("summary diagonal presence"))
   }
+  let occupied = if self.recurrent == 0 {
+    0
+  } else {
+    self.longest_diagonal.max(1)
+  }
+  let max_gaps = self.max_vertical_runs() - occupied
+  if max_gaps < 0 {
+    return Err(Invalid("summary line geometry"))
+  }
   if self.mean_return_gap is Some(gap) {
-    if !valid_gap_mean(gap, self.recurrent, self.eligible - self.recurrent) {
+    if !valid_gap_mean(gap, max_gaps, self.eligible - self.recurrent) {
       return Err(Invalid("summary return gap"))
     }
   }

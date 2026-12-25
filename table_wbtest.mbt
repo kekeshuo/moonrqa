@@ -1,4 +1,13 @@
 ///|
+test "a single mirrored pair cannot bound a window return gap" {
+  let source = embed([0.0, 1.0, 2.0, 0.0], 1, 1).unwrap()
+  let window = window_rqa(source, 4, 1, 0.0, Chebyshev, 0, 1, 1, 16).unwrap()[0]
+  assert_true(windows_csv([window]) is Ok(_))
+  let altered = { ..window.summary, mean_return_gap: Some(1.0), }
+  assert_true(windows_csv([{ ..window, summary: altered, }]) is Err(_))
+}
+
+///|
 test "numeric tables retain undefined cells and recompute lag fractions" {
   let t = embed([0.0, 1.0], 1, 1).unwrap()
   let w = window_rqa(t, 2, 1, 0.0, Chebyshev, 0, 2, 2, 4).unwrap()
