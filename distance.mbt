@@ -1,4 +1,34 @@
 ///|
+fn addition_error(left : Double, right : Double, sum : Double) -> Double {
+  if left.abs() >= right.abs() {
+    left - sum + right
+  } else {
+    right - sum + left
+  }
+}
+
+///|
+fn rounded_sum(leading : Double, tail : Array[Double]) -> Double {
+  let mut total = leading
+  for index = tail.length() - 1; index >= 0; index = index - 1 {
+    let next = total + tail[index]
+    let remainder = addition_error(total, tail[index], next)
+    total = next
+    if remainder != 0.0 {
+      if index > 0 && (tail[index - 1] > 0.0) == (remainder > 0.0) {
+        let adjustment = 2.0 * remainder
+        let neighbor = total + adjustment
+        if neighbor - total == adjustment {
+          return neighbor
+        }
+      }
+      break
+    }
+  }
+  total
+}
+
+///|
 fn point_distance(
   a : Trajectory,
   i : Int32,
@@ -6,29 +36,53 @@ fn point_distance(
   j : Int32,
   metric : Metric,
 ) -> Double {
-  let mut total = 0.0
-  let mut scale = 0.0
-  for k in 0..<a.dimensions {
-    let delta = (a.values[i * a.dimensions + k] - b.values[j * b.dimensions + k]).abs()
-    match metric {
-      Chebyshev => total = total.max(delta)
-      Manhattan => total += delta
-      Euclidean =>
-        if delta > 0.0 {
-          if delta > scale {
-            let ratio = scale / delta
-            total = 1.0 + total * ratio * ratio
-            scale = delta
-          } else {
-            let ratio = delta / scale
-            total += ratio * ratio
-          }
-        }
+  let first = i * a.dimensions
+  let second = j * b.dimensions
+  if a.dimensions == 1 {
+    return (a.values[first] - b.values[second]).abs()
+  }
+  let mut factor = 1.0
+  if metric != Manhattan {
+    let mut maximum = 0.0
+    for axis in 0..<a.dimensions {
+      maximum = maximum.max(
+        (a.values[first + axis] - b.values[second + axis]).abs(),
+      )
+    }
+    if metric == Chebyshev || maximum == 0.0 {
+      return maximum
+    }
+    if maximum < 1.0e-100 {
+      factor = @math.scalbn(1.0, 600)
     }
   }
+  let mut total = 0.0
+  let tail : Array[Double] = []
+  for k in 0..<a.dimensions {
+    let delta = (a.values[first + k] - b.values[second + k]).abs() * factor
+    let mut term = if metric == Euclidean { delta * delta } else { delta }
+    let mut kept = 0
+    for index in 0..<tail.length() {
+      let combined = term + tail[index]
+      let residual = addition_error(term, tail[index], combined)
+      if residual != 0.0 {
+        tail[kept] = residual
+        kept += 1
+      }
+      term = combined
+    }
+    tail.truncate(kept)
+    let next = total + term
+    let error = addition_error(total, term, next)
+    if error != 0.0 {
+      tail.push(error)
+    }
+    total = next
+  }
+  let sum = rounded_sum(total, tail)
   match metric {
-    Euclidean => scale * total.sqrt()
-    _ => total
+    Euclidean => sum.sqrt() / factor
+    _ => sum
   }
 }
 

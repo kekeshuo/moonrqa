@@ -72,16 +72,19 @@ pub fn best_lag(profile : Array[LagPoint]) -> Int32? {
     }
     guard p.rate is Some(rate) else { continue }
     if !finite(rate) ||
+      rate < 0.0 ||
+      rate > 1.0 ||
       (rate - p.recurrent.to_double() / p.eligible.to_double()).abs() > 1.0e-12 {
       continue
     }
     match best {
       None => best = Some(p)
       Some(old) => {
-        let previous = old.rate.unwrap()
-        if rate > previous ||
+        let current = p.recurrent * old.eligible
+        let previous = old.recurrent * p.eligible
+        if current > previous ||
           (
-            rate == previous &&
+            current == previous &&
             (
               p.eligible > old.eligible ||
               (

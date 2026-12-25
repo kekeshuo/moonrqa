@@ -60,6 +60,25 @@ pub fn trajectory_csv(
 }
 
 ///|
+fn coordinate_text(value : Double) -> String {
+  let text = value.to_string()
+  if text.has_suffix("000") &&
+    !text.contains("e") &&
+    !text.contains("E") &&
+    !text.contains(".") {
+    let digits = text.trim_end(chars="0")
+    return "\{digits}e\{text.length() - digits.length()}"
+  }
+  if text.has_prefix("0.000") || text.has_prefix("-0.000") {
+    let sign = if value < 0.0 { "-" } else { "" }
+    let decimals = text[sign.length() + 2:]
+    let digits = decimals.trim_start(chars="0")
+    return "\{sign}\{digits}e-\{decimals.length()}"
+  }
+  text
+}
+
+///|
 /// Round-trip numeric CSV without a header. Double formatting is locale independent.
 pub fn Trajectory::to_csv(self : Trajectory) -> String {
   let out = StringBuilder()
@@ -68,7 +87,7 @@ pub fn Trajectory::to_csv(self : Trajectory) -> String {
       if k > 0 {
         out.write_string(",")
       }
-      out.write_string(self.values[i * self.dimensions + k].to_string())
+      out.write_string(coordinate_text(self.values[i * self.dimensions + k]))
     }
     out.write_string("\n")
   }

@@ -8,3 +8,29 @@ test "cross lag sign and unsupported lags" {
   assert_eq(p[8].rate, None)
   assert_eq(best_lag([]), None)
 }
+
+///|
+test "lag comparisons use exact counts after rate validation" {
+  let supported : LagPoint = {
+    lag: 0,
+    recurrent: 6,
+    eligible: 20,
+    rate: Some(0.3),
+  }
+  let rounded : LagPoint = {
+    lag: 1,
+    recurrent: 3,
+    eligible: 10,
+    rate: Some(0.1 + 0.2),
+  }
+  assert_eq(best_lag([supported, rounded]), Some(0))
+  assert_eq(best_lag([rounded, supported]), Some(0))
+  assert_eq(
+    best_lag([{ ..rounded, recurrent: 0, rate: Some(-1.0e-13), }]),
+    None,
+  )
+  assert_eq(
+    best_lag([{ ..rounded, recurrent: 10, rate: Some(1.0 + 1.0e-13), }]),
+    None,
+  )
+}

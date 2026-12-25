@@ -32,6 +32,27 @@ pub fn windows_csv(windows : Array[WindowSummary]) -> Result[String, RqaError] {
     if window.start < 0 || window.stop <= window.start || window.stop > 4096 {
       return Err(Invalid("window report positions"))
     }
+    let size = window.stop - window.start
+    let summary = window.summary
+    let side = summary.eligible.to_double().sqrt().to_int()
+    if size > 1024 ||
+      side >= size ||
+      side * (side + 1) != summary.eligible ||
+      summary.recurrent % 2 != 0 ||
+      !valid_lines(
+        summary.recurrent / 2,
+        summary.determinism,
+        summary.longest_diagonal,
+        summary.mean_diagonal,
+        summary.diagonal_entropy,
+      ) ||
+      summary.longest_diagonal > side ||
+      summary.longest_vertical > side {
+      return Err(Invalid("window report geometry"))
+    }
+    if summary.mean_return_gap is Some(gap) && gap > (side - 2).to_double() {
+      return Err(Invalid("window report return gap"))
+    }
     out.write_string(
       "\{window.start},\{window.stop},\{summary_columns(window.summary)}\n",
     )

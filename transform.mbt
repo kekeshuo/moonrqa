@@ -56,13 +56,24 @@ pub fn Trajectory::detrend(self : Trajectory) -> Result[Trajectory, RqaError] {
   }
   for k in 0..<self.dimensions {
     let anchor = self.values[k]
+    let end = self.values[(self.samples - 1) * self.dimensions + k]
+    let step = (end - anchor) / (self.samples - 1).max(1).to_double()
+    let split = 134217729.0 * step
+    let upper = split - (split - step)
+    let lower = step - upper
     let mut magnitude = 0.0
     for i in 0..<self.samples {
-      magnitude = magnitude.max(
-        (self.values[i * self.dimensions + k] - anchor).abs(),
-      )
+      let index = i * self.dimensions + k
+      let current = self.values[index]
+      let delta = current - anchor
+      let delta_error = addition_error(current, -anchor, delta)
+      let position = i.to_double()
+      let trend = step * position
+      let trend_error = upper * position - trend + lower * position
+      output[index] = delta - trend + (delta_error - trend_error)
+      magnitude = magnitude.max(output[index].abs())
     }
-    if magnitude == 0.0 {
+    if magnitude == 0.0 || self.samples <= 2 {
       for i in 0..<self.samples {
         output[i * self.dimensions + k] = 0.0
       }
@@ -76,22 +87,27 @@ pub fn Trajectory::detrend(self : Trajectory) -> Result[Trajectory, RqaError] {
       -1022,
     )
     let scale = @math.scalbn(1.0, exponent)
-    let mut mean = 0.0
+    let mut sum = 0.0
+    let mut adjustment = 0.0
     for i in 0..<self.samples {
-      mean += (self.values[i * self.dimensions + k] - anchor) /
-        scale /
-        self.samples.to_double()
+      let delta = output[i * self.dimensions + k] / scale
+      let next = sum + delta
+      adjustment += addition_error(sum, delta, next)
+      sum = next
     }
+    let mean = (sum + adjustment) / self.samples.to_double()
     let mut xy = 0.0
+    let mut error = 0.0
     for i in 0..<self.samples {
-      let centered = (self.values[i * self.dimensions + k] - anchor) / scale -
-        mean
-      xy += (i.to_double() - center) * centered
+      let centered = output[i * self.dimensions + k] / scale - mean
+      let term = (i.to_double() - center) * centered
+      let next = xy + term
+      error += addition_error(xy, term, next)
+      xy = next
     }
-    let slope = if xx == 0.0 { 0.0 } else { xy / xx }
+    let slope = (xy + error) / xx
     for i in 0..<self.samples {
-      let centered = (self.values[i * self.dimensions + k] - anchor) / scale -
-        mean
+      let centered = output[i * self.dimensions + k] / scale - mean
       let value = (centered - slope * (i.to_double() - center)) * scale
       if !valid_number(value) {
         return Err(Numeric("detrending exceeds coordinate range"))

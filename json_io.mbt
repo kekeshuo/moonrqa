@@ -57,7 +57,16 @@ fn json_exceeds_nesting_limit(text : String) -> Bool {
 
 ///|
 pub fn Trajectory::to_json(self : Trajectory) -> Json {
-  @json.to_json(self.rows())
+  Json::array(
+    Array::makei(self.samples, fn(row) {
+      Json::array(
+        Array::makei(self.dimensions, fn(axis) {
+          let value = self.values[row * self.dimensions + axis]
+          Json::number(value, repr=coordinate_text(value))
+        }),
+      )
+    }),
+  )
 }
 
 ///|

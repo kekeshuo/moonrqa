@@ -39,6 +39,97 @@ test "malformed and numeric resource boundaries" {
 }
 
 ///|
+test "reports reject impossible counts, line aggregates and window spans" {
+  let white = recurrence_from_rows([[0]]).unwrap().quantify(1, 1).unwrap()
+  let black = recurrence_from_rows([[1]]).unwrap().quantify(1, 1).unwrap()
+  for
+    summary in [
+      { ..white, recurrence_rate: Some(-5.0e-13), },
+      { ..black, recurrence_rate: Some(1.0 + 5.0e-13), },
+      {
+        ..black,
+        longest_diagonal: 2,
+        mean_diagonal: Some(2.0),
+        divergence: Some(0.5),
+      },
+      { ..black, longest_vertical: 2, trapping_time: Some(2.0), },
+      { ..black, determinism: 0.5, },
+      { ..black, laminarity: 0.0, },
+      { ..white, diagonal_entropy: 1.0, },
+      { ..black, vertical_entropy: 0.5, },
+      { ..black, mean_return_gap: Some(1.0), },
+    ] {
+    assert_true(summary.validate() is Err(_))
+    assert_true(thresholds_csv([{ threshold: 0.0, summary, }]) is Err(_))
+    assert_true(windows_csv([{ start: 0, stop: 4, summary, }]) is Err(_))
+  }
+  let samples = embed([1.0, 1.0, 1.0, 1.0], 1, 1).unwrap()
+  let summary = recurrence(samples, 0.0, Chebyshev, 0, 16)
+    .unwrap()
+    .quantify(2, 2)
+    .unwrap()
+  assert_true(windows_csv([{ start: 0, stop: 1, summary, }]) is Err(_))
+  assert_true(windows_csv([{ start: 3, stop: 7, summary, }]) is Ok(_))
+  assert_true(
+    windows_csv(window_rqa(samples, 1, 1, 0.0, Euclidean, 0, 1, 1, 4).unwrap())
+    is Ok(_),
+  )
+}
+
+///|
+test "return gap with two recurrent points is one integer run" {
+  let summary = recurrence_from_rows([[1], [0], [0], [1]])
+    .unwrap()
+    .quantify(1, 1)
+    .unwrap()
+  assert_eq(summary.validate(), Ok(()))
+  assert_eq(summary.mean_return_gap, Some(2.0))
+  let fractional = { ..summary, mean_return_gap: Some(1.5), }
+  assert_true(fractional.validate() is Err(_))
+  let gaps = recurrence_from_rows([[1], [0], [1], [0], [0], [1]])
+    .unwrap()
+    .quantify(1, 1)
+    .unwrap()
+  assert_eq(gaps.mean_return_gap, Some(1.5))
+  assert_eq(gaps.validate(), Ok(()))
+  assert_true(!valid_gap_mean(1.25, 4, 5))
+  assert_true(valid_gap_mean(1.25, 5, 5))
+  assert_true(valid_gap_mean(524287.0 / 524286.0, 524287, 524287))
+}
+
+///|
+test "filtering cannot discard points while keeping length-one runs" {
+  let summary = recurrence_from_rows([[1, 0], [0, 1]])
+    .unwrap()
+    .quantify(1, 1)
+    .unwrap()
+  let filtered = { ..summary, laminarity: 0.5, }
+  assert_true(filtered.validate() is Err(_))
+}
+
+///|
+test "two diagonals of distinct lengths have equal probability" {
+  let summary = recurrence_from_rows([[1, 1], [0, 1]])
+    .unwrap()
+    .quantify(1, 1)
+    .unwrap()
+  assert_eq(summary.validate(), Ok(()))
+  assert_eq(summary.mean_diagonal, Some(1.5))
+  let inconsistent = { ..summary, diagonal_entropy: 0.1, }
+  assert_true(inconsistent.validate() is Err(_))
+}
+
+///|
+test "window diagonal runs above and below the exclusion band occur in pairs" {
+  let summary = recurrence_from_rows([[1, 0, 0], [0, 1, 0]])
+    .unwrap()
+    .quantify(1, 1)
+    .unwrap()
+  assert_eq(summary.validate(), Ok(()))
+  assert_true(windows_csv([{ start: 0, stop: 3, summary, }]) is Err(_))
+}
+
+///|
 test "line endpoints minimum filters and lag tie rules" {
   let r = recurrence_from_rows([[1, 1], [1, 1], [1, 1]]).unwrap()
   assert_eq(r.vertical_histogram(), [0, 0, 0, 2])
