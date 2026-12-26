@@ -12,21 +12,50 @@ pub fn trajectory_json(text : String) -> Result[Trajectory, RqaError] {
   if text.length() > 2097152 {
     return Err(Limit("JSON text size"))
   }
-  if json_exceeds_nesting_limit(text) {
-    return Err(Invalid("trajectory JSON syntax/depth"))
+  let preserve_number_repr = match json_requires_number_repr(text) {
+    Ok(preserve) => preserve
+    Err(error) => return Err(error)
   }
-  let json = @json.parse(text, reject_duplicate_keys=true) catch {
+  let json = @json.parse(
+    text,
+    reject_duplicate_keys=true,
+    preserve_number_repr~,
+  ) catch {
     _ => return Err(Invalid("trajectory JSON syntax/depth"))
   }
-  let rows : Array[Array[Double]] = @json.from_json(json) catch {
-    _ => return Err(Invalid("trajectory JSON must be numeric rows"))
+  let shape_error = Invalid("trajectory JSON must be numeric rows")
+  guard json is Json::Array(items) else { return Err(shape_error) }
+  if items.length() > 4096 {
+    return Err(Limit("trajectory samples must be 1..4096"))
+  }
+  let rows : Array[Array[Double]] = []
+  for item in items {
+    guard item is Json::Array(fields) else { return Err(shape_error) }
+    if fields.length() > 64 {
+      return Err(Limit("dimensions must be 1..64"))
+    }
+    let row : Array[Double] = []
+    for field in fields {
+      guard field is Json::Number(value, repr~) else { return Err(shape_error) }
+      let coordinate = match repr {
+        Some(token) =>
+          coordinate_decimal(token, value) catch {
+            _ => return Err(Numeric("JSON coordinate out of range"))
+          }
+        None => value
+      }
+      row.push(coordinate)
+    }
+    rows.push(row)
   }
   trajectory(rows)
 }
 
 ///|
-fn json_exceeds_nesting_limit(text : String) -> Bool {
+fn json_requires_number_repr(text : String) -> Result[Bool, RqaError] {
   let mut depth = 0
+  let mut digits = 0
+  let mut preserve = false
   let mut in_string = false
   let mut escaped = false
   for ch in text.iter() {
@@ -39,12 +68,20 @@ fn json_exceeds_nesting_limit(text : String) -> Bool {
         in_string = false
       }
     } else {
+      if ch >= '0' && ch <= '9' {
+        digits += 1
+        if digits >= LONG_DECIMAL_DIGITS {
+          preserve = true
+        }
+      } else {
+        digits = 0
+      }
       match ch {
         '"' => in_string = true
         '[' | '{' => {
           depth += 1
           if depth > 4 {
-            return true
+            return Err(Invalid("trajectory JSON syntax/depth"))
           }
         }
         ']' | '}' => if depth > 0 { depth -= 1 }
@@ -52,7 +89,7 @@ fn json_exceeds_nesting_limit(text : String) -> Bool {
       }
     }
   }
-  false
+  Ok(preserve)
 }
 
 ///|

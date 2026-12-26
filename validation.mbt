@@ -199,10 +199,146 @@ fn valid_lines(
 }
 
 ///|
+priv struct LineTracks {
+  ramp : Int32
+  length : Int32
+  copies : Int32
+}
+
+///|
+fn LineTracks::excess(self : LineTracks, longest : Int32, cut : Int32) -> Int32 {
+  let span = longest + 1
+  let value = longest - cut
+  let flat = (self.length + 1) / span * value +
+    ((self.length + 1) % span - 1 - cut).max(0)
+  let blocks = (self.ramp + 1) / span
+  let tail = (self.ramp + 1) % span
+  let full = blocks * (blocks - 1) / 2 * span + blocks * (tail + 1)
+  let leftover = (tail - 1 - cut).max(0)
+  self.copies * flat +
+  2 * full * value +
+  blocks * (value - 1) * value +
+  leftover * (leftover + 1)
+}
+
+///|
+fn LineTracks::fits(
+  self : LineTracks,
+  recurrent : Int32,
+  fraction : Double,
+  longest : Int32,
+  mean : Double?,
+) -> Bool {
+  guard mean is Some(average) else { return recurrent <= self.excess(4095, 0) }
+  if recurrent > self.excess(longest, 0) {
+    return false
+  }
+  let points = @math.round(fraction * recurrent.to_double()).to_int()
+  let lines = @math.round(points.to_double() / average).to_int()
+  let omitted = recurrent - points
+  let shortest_limit = if lines == 1 {
+    longest
+  } else {
+    (points - longest) / (lines - 1)
+  }
+  let extra = if omitted == 0 {
+    0
+  } else {
+    (omitted - 1) / (shortest_limit - 1) + 1
+  }
+  let space = self.ramp * (self.ramp + 3) + self.copies * (self.length + 1)
+  if recurrent + lines + extra > space {
+    return false
+  }
+  let mut low = 0
+  let mut high = (points - 1) / lines
+  while low < high {
+    let cut = (low + high) / 2
+    if self.excess(longest, cut) <= self.excess(longest, cut + 1) + lines {
+      high = cut
+    } else {
+      low = cut + 1
+    }
+  }
+  points <= self.excess(longest, low) + low * lines
+}
+
+///|
+fn RqaSummary::fits_tracks(
+  self : RqaSummary,
+  diagonal : LineTracks,
+  vertical : LineTracks,
+) -> Bool {
+  diagonal.fits(
+    self.recurrent,
+    self.determinism,
+    self.longest_diagonal,
+    self.mean_diagonal,
+  ) &&
+  vertical.fits(
+    self.recurrent,
+    self.laminarity,
+    self.longest_vertical,
+    self.trapping_time,
+  )
+}
+
+///|
+fn RqaSummary::fits_rectangle(
+  self : RqaSummary,
+  width : Int32,
+  height : Int32,
+) -> Bool {
+  let shorter = width.min(height)
+  width * height >= self.eligible &&
+  self.fits_tracks(
+    { ramp: shorter - 1, length: shorter, copies: (width - height).abs() + 1, },
+    { ramp: 0, length: height, copies: width, },
+  )
+}
+
+///|
+fn RqaSummary::fits_matrix(self : RqaSummary, min_height : Int32) -> Bool {
+  if min_height <= 1024 && self.fits_rectangle(1024, 1024) {
+    return true
+  }
+  let first = self.longest_diagonal.max((self.eligible + 4095) / 4096).max(1)
+  let last = (1048576 / min_height.max(1)).min(4096)
+  for width in first..<=last {
+    if self.fits_rectangle(width, (1048576 / width).min(4096)) {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn RqaSummary::max_diagonal_runs(self : RqaSummary) -> Int32 {
+  guard self.mean_diagonal is Some(average) else { return self.recurrent }
+  let points = @math.round(self.determinism * self.recurrent.to_double())
+  self.recurrent - points.to_int() + @math.round(points / average).to_int()
+}
+
+///|
 fn RqaSummary::max_vertical_runs(self : RqaSummary) -> Int32 {
   guard self.trapping_time is Some(average) else { return self.recurrent }
   let points = @math.round(self.laminarity * self.recurrent.to_double())
   self.recurrent - points.to_int() + @math.round(points / average).to_int()
+}
+
+///|
+fn RqaSummary::min_gap_anchors(self : RqaSummary) -> Int32 {
+  guard self.trapping_time is Some(average) else { return 2 }
+  let points = @math.round(self.laminarity * self.recurrent.to_double())
+  let omitted = self.recurrent - points.to_int()
+  if omitted >= 2 {
+    return 2
+  }
+  let required = 2 - omitted
+  let other_lines = @math.round(points / average) - required.to_double()
+  let remaining = points - other_lines * self.longest_vertical.to_double()
+  let minimum = if omitted == 0 { 1 } else { 2 }
+  omitted + remaining.max((required * minimum).to_double()).to_int()
 }
 
 ///|
@@ -285,14 +421,25 @@ pub fn RqaSummary::validate(self : RqaSummary) -> Result[Unit, RqaError] {
   } else {
     self.longest_diagonal.max(1)
   }
+  let height = (1048576 / occupied.max(1)).min(4096)
   let max_gaps = self.max_vertical_runs() - occupied
-  if max_gaps < 0 {
+  let mut min_height = self.longest_diagonal.max(self.longest_vertical)
+  if max_gaps < 0 ||
+    self.max_diagonal_runs() < self.longest_vertical ||
+    min_height > height {
     return Err(Invalid("summary line geometry"))
   }
   if self.mean_return_gap is Some(gap) {
-    if !valid_gap_mean(gap, max_gaps, self.eligible - self.recurrent) {
+    if gap > (height - self.min_gap_anchors()).to_double() ||
+      !valid_gap_mean(gap, max_gaps, self.eligible - self.recurrent) {
       return Err(Invalid("summary return gap"))
     }
+    min_height = min_height.max(
+      @math.ceil(gap).to_int() + self.min_gap_anchors(),
+    )
+  }
+  if !self.fits_matrix(min_height) {
+    return Err(Invalid("summary line capacity"))
   }
   Ok(())
 }

@@ -8,19 +8,30 @@ pub fn trajectory_csv(
   if text.length() > 2097152 {
     return Err(Limit("CSV text size"))
   }
-  let lines = text.split("\n").to_array()
-  if lines.length() > 0 && lines[lines.length() - 1].length() == 0 {
+  let first = if header { 1 } else { 0 }
+  let max_lines = 4096 + first
+  let lines = text.split("\n").take(max_lines + 2).to_array()
+  let last = lines.length() - 1
+  if last >= 0 && lines[last].length() == 0 {
     ignore(lines.pop())
   }
-  let first = if header { 1 } else { 0 }
-  if lines.length() <= first || lines.length() - first > 4096 {
+  if lines.length() <= first || lines.length() > max_lines {
     return Err(Limit("CSV data rows"))
+  }
+  for index, line in lines {
+    if line.find("\r") is Some(position) &&
+      (position + 1 != line.length() || index == last) {
+      return Err(Invalid("CSV bare carriage return at line \{index+1}"))
+    }
   }
   let rows : Array[Array[Double]] = []
   let mut width = 0
   if header {
-    let fields = lines[0].trim().split(",").to_array()
+    let fields = lines[0].trim().split(",").take(65).to_array()
     width = fields.length()
+    if width > 64 {
+      return Err(Invalid("CSV header width"))
+    }
     for field in fields {
       let clean = field.trim()
       if clean.length() == 0 || clean.contains("\"") {
@@ -33,7 +44,7 @@ pub fn trajectory_csv(
     if clean.length() == 0 {
       return Err(Invalid("CSV blank record at line \{line+1}"))
     }
-    let fields = clean.split(",").to_array()
+    let fields = clean.split(",").take(65).to_array()
     if width == 0 {
       width = fields.length()
     }
@@ -46,7 +57,10 @@ pub fn trajectory_csv(
       if token.length() == 0 || token.contains("\"") {
         return Err(Invalid("CSV numeric field at line \{line+1}"))
       }
-      let value = @string.parse_double(token) catch {
+      guard csv_decimal_text(token) is Some(number) else {
+        return Err(Invalid("CSV number at line \{line+1}"))
+      }
+      let value = coordinate_decimal(number, @string.parse_double(number)) catch {
         _ => return Err(Invalid("CSV number at line \{line+1}"))
       }
       if !valid_number(value) {
@@ -57,6 +71,59 @@ pub fn trajectory_csv(
     rows.push(row)
   }
   trajectory(rows)
+}
+
+///|
+fn csv_decimal_text(token : StringView) -> StringView? {
+  if !token.contains("_") {
+    return Some(token)
+  }
+  for index in 0..<token.length() {
+    if token[index] == '_' {
+      guard index > 0 &&
+        index + 1 < token.length() &&
+        token[index - 1] is ('0'..<='9') &&
+        token[index + 1] is ('0'..<='9') else {
+        return None
+      }
+    }
+  }
+  Some(token.replace_all(old="_", new="")[:])
+}
+
+///|
+const LONG_DECIMAL_DIGITS : Int32 = 32768
+
+///|
+fn coordinate_decimal(token : StringView, parsed : Double) -> Double raise {
+  if token.length() < LONG_DECIMAL_DIGITS {
+    return parsed
+  }
+  guard token.find_by(ch => ch == 'e' || ch == 'E') is Some(split) else {
+    return parsed
+  }
+  let mantissa = token[:split].trim_start(chars="+-")
+  let power = token[split + 1:]
+  let point = mantissa.find(".").unwrap_or(mantissa.length())
+  let digits = mantissa.replace_all(old=".", new="")
+  let significant = digits.trim_start(chars="0")
+  if significant.is_empty() {
+    return parsed
+  }
+  let mut exponent = 0
+  for digit in power.trim_start(chars="+-").iter() {
+    if exponent > token.length() + 400 {
+      break
+    }
+    exponent = exponent * 10 + (digit.to_int() - '0')
+  }
+  if power.has_prefix("-") {
+    exponent = -exponent
+  }
+  let adjusted = exponent + point - (digits.length() - significant.length())
+  let sign = if token.has_prefix("-") { "-" } else { "" }
+  let fraction = significant.trim_end(chars="0")
+  @string.parse_double("\{sign}0.\{fraction}e\{adjusted}")
 }
 
 ///|

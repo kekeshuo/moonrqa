@@ -17,6 +17,27 @@ fn summary_header() -> String {
 }
 
 ///|
+fn full_window_lines(
+  side : Int32,
+  fraction : Double,
+  longest : Int32,
+  mean : Double?,
+  entropy : Double,
+) -> Bool {
+  guard mean is Some(average) else { return longest == 0 }
+  let shortest = @math.round(2.0 * average).to_int() - side
+  if longest != side || shortest < 1 || shortest > side {
+    return false
+  }
+  let lengths = side - shortest + 1
+  let points = lengths * (side + shortest)
+  (fraction - points.to_double() / (side * (side + 1)).to_double()).abs() <=
+  1.0e-12 &&
+  (average - (side + shortest).to_double() / 2.0).abs() <= 1.0e-12 &&
+  (entropy - @math.ln(lengths.to_double())).abs() <= 1.0e-12
+}
+
+///|
 /// Numeric-only tables do not accept user-controlled formulas or field labels.
 pub fn windows_csv(windows : Array[WindowSummary]) -> Result[String, RqaError] {
   if windows.length() > 4096 {
@@ -50,6 +71,30 @@ pub fn windows_csv(windows : Array[WindowSummary]) -> Result[String, RqaError] {
       summary.longest_vertical > side {
       return Err(Invalid("window report geometry"))
     }
+    let tracks : LineTracks = { ramp: side, length: 0, copies: 0, }
+    if !summary.fits_tracks(tracks, tracks) ||
+      summary.max_diagonal_runs() < 2 * summary.longest_vertical {
+      return Err(Invalid("window report line capacity"))
+    }
+    if summary.recurrent == summary.eligible &&
+      (
+        !full_window_lines(
+          side,
+          summary.determinism,
+          summary.longest_diagonal,
+          summary.mean_diagonal,
+          summary.diagonal_entropy,
+        ) ||
+        !full_window_lines(
+          side,
+          summary.laminarity,
+          summary.longest_vertical,
+          summary.trapping_time,
+          summary.vertical_entropy,
+        )
+      ) {
+      return Err(Invalid("full window line aggregates"))
+    }
     let diagonal = if summary.recurrent == 0 {
       0
     } else {
@@ -62,7 +107,7 @@ pub fn windows_csv(windows : Array[WindowSummary]) -> Result[String, RqaError] {
     }
     if summary.mean_return_gap is Some(gap) &&
       (
-        gap > (side - 2).to_double() ||
+        gap > (side - summary.min_gap_anchors()).to_double() ||
         !valid_gap_mean(gap, max_gaps, summary.eligible - summary.recurrent)
       ) {
       return Err(Invalid("window report return gap"))

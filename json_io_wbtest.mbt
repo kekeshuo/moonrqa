@@ -38,6 +38,24 @@ test "trajectory JSON distinguishes depth, syntax and row shape" {
 }
 
 ///|
+test "JSON combines large exponents and decimal positions before rounding" {
+  let zeros = String::make(100000, '0')
+  let decimal = "0.\{zeros}1"
+  let text = "[[1,\{decimal}e100001],[-\{decimal}25E+100001,2]]"
+  assert_eq(trajectory_json(text).unwrap().rows(), [[1.0, 1.0], [-1.25, 2.0]])
+  assert_eq(trajectory_json("[[\{decimal}e100101]]").unwrap().rows(), [
+    [1.0e100],
+  ])
+  assert_true(trajectory_json("[[\{decimal}e100102]]") is Err(_))
+  assert_eq(trajectory_json("[[1\{zeros}0e-100001]]").unwrap().rows(), [[1.0]])
+  assert_true(trajectory_json("[[\"\{decimal}e100001\"]]") is Err(_))
+  let tiny = trajectory_json("[[0.\{zeros}5e99677,1e-9\{zeros}]]").unwrap()
+  assert_eq(tiny.rows(), [[5.0e-324, 0.0]])
+  assert_true(trajectory_json("[[1e9\{zeros}]]") is Err(_))
+  assert_true(trajectory_json("[[\{decimal}e+]]") is Err(_))
+}
+
+///|
 test "summary optionals serialize as scalar or null rather than tagged arrays" {
   let q = recurrence_from_rows([[1]]).unwrap().quantify(1, 1).unwrap()
   let json = q.to_json()

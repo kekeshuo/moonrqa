@@ -1,4 +1,110 @@
 ///|
+test "report capacity accounts for every line and its separators" {
+  let base = recurrence_from_rows([[1]]).unwrap().quantify(2, 2).unwrap()
+  for length in [1023, 1024] {
+    let summary = {
+      ..base,
+      recurrent: length * 2,
+      eligible: length * 2,
+      determinism: 1.0,
+      longest_diagonal: length,
+      mean_diagonal: Some(length.to_double()),
+      divergence: Some(1.0 / length.to_double()),
+    }
+    assert_eq(summary.validate() is Ok(_), length == 1023)
+    assert_eq(
+      thresholds_csv([{ threshold: 0.0, summary, }]) is Ok(_),
+      length == 1023,
+    )
+  }
+  let singles = {
+    ..base,
+    recurrent: 1048576,
+    eligible: 1048576,
+    laminarity: 1.0,
+    longest_vertical: 1,
+    trapping_time: Some(1.0),
+  }
+  assert_true(singles.validate() is Err(_))
+}
+
+///|
+test "report geometry reserves area for diagonal and vertical spans" {
+  let base = recurrence_from_rows([[1]]).unwrap().quantify(1, 1).unwrap()
+  for length in [1024, 1025] {
+    let summary = {
+      ..base,
+      recurrent: length,
+      eligible: length,
+      longest_diagonal: length,
+      mean_diagonal: Some(length.to_double()),
+      divergence: Some(1.0 / length.to_double()),
+    }
+    assert_eq(summary.validate() is Ok(_), length == 1024)
+    assert_eq(
+      thresholds_csv([{ threshold: 0.0, summary, }]) is Ok(_),
+      length == 1024,
+    )
+  }
+  for height in [2048, 2049] {
+    let points = height + 511
+    let summary = {
+      ..base,
+      recurrent: points,
+      eligible: points,
+      determinism: 512.0 / points.to_double(),
+      longest_diagonal: 512,
+      mean_diagonal: Some(512.0),
+      divergence: Some(1.0 / 512.0),
+      laminarity: height.to_double() / points.to_double(),
+      longest_vertical: height,
+      trapping_time: Some(height.to_double()),
+    }
+    assert_eq(summary.validate() is Ok(_), height == 2048)
+  }
+}
+
+///|
+test "report geometry reserves both runs bounding a return gap" {
+  let short = recurrence_from_rows([[1, 0], [1, 0], [0, 0], [1, 0], [1, 0]])
+    .unwrap()
+    .quantify(1, 1)
+    .unwrap()
+  let invalid = {
+    ..short,
+    eligible: 4098,
+    recurrence_rate: Some(4.0 / 4098.0),
+    mean_return_gap: Some(4094.0),
+  }
+  assert_true(invalid.validate() is Err(_))
+  assert_true(thresholds_csv([{ threshold: 0.0, summary: invalid, }]) is Err(_))
+  for
+    (first, last, minimum) in [
+      (1, 1, 1),
+      (1, 2, 2),
+      (2, 2, 1),
+      (2, 3, 2),
+      (2, 3, 4),
+    ] {
+    let rows = Array::makei(4096, index => {
+      [if index < first || index >= 4096 - last { 1 } else { 0 }]
+    })
+    let real = recurrence_from_rows(rows).unwrap().quantify(1, minimum).unwrap()
+    assert_eq(real.validate(), Ok(()))
+    assert_eq(real.mean_return_gap, Some((4096 - first - last).to_double()))
+    if minimum <= last {
+      let forged = {
+        ..real,
+        eligible: 4097,
+        recurrence_rate: Some((first + last).to_double() / 4097.0),
+        mean_return_gap: Some((4097 - first - last).to_double()),
+      }
+      assert_true(forged.validate() is Err(_))
+    }
+  }
+}
+
+///|
 test "line entropy must agree with the integral histogram" {
   let summary = recurrence_from_rows([[1, 1, 1, 1], [1, 1, 0, 0]])
     .unwrap()
