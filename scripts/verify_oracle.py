@@ -7,6 +7,8 @@ All ternary shapes 1x1 through 3x3 and 384 metric/trajectory cases are checked.
 import argparse, collections, hashlib, json, math, os, subprocess, sys
 from pathlib import Path
 
+MINIMUMS = (1, 2, 4)
+
 
 def histogram(lines, size):
     result = [0] * (size + 1)
@@ -86,6 +88,31 @@ def compare(actual, expected, context):
         assert actual == expected, (context, actual, expected)
 
 
+def compare_summaries(actual, rows, d, v, w, context):
+    if not isinstance(actual, list) or len(actual) != len(MINIMUMS):
+        got = len(actual) if isinstance(actual, list) else type(actual).__name__
+        raise ValueError(f'{context}: expected {len(MINIMUMS)} summaries, got {got}')
+    checked = 0
+    for index, minimum in enumerate(MINIMUMS):
+        compare(actual[index], expected_summary(rows, d, v, w, minimum), f'{context}/{minimum}')
+        checked += 1
+    return checked
+
+
+def verify_summary_counts():
+    # A valid prefix or an extra trailing summary used to pass through zip unnoticed.
+    rows = [[1]]
+    d, v, _, w = expected_matrix(rows)
+    valid = [expected_summary(rows, d, v, w, minimum) for minimum in MINIMUMS]
+    assert compare_summaries(valid, rows, d, v, w, 'control') == 3
+    for invalid in ([], valid[:-1], valid + valid[-1:]):
+        try:
+            compare_summaries(invalid, rows, d, v, w, 'control')
+        except ValueError:
+            continue
+        raise AssertionError(f'accepted {len(invalid)} summaries for one matrix')
+
+
 def distance(a, b, metric):
     deltas = [abs(x-y) for x, y in zip(a, b)]
     return [max(deltas), sum(deltas), math.sqrt(sum(d*d for d in deltas))][metric]
@@ -96,13 +123,16 @@ def main():
     parser.add_argument('--target', default='wasm-gc')
     parser.add_argument('--report')
     args = parser.parse_args()
+    if not __debug__:
+        raise SystemExit('Oracle checks require Python assertions; disable -O and PYTHONOPTIMIZE')
+    verify_summary_counts()
     root = Path(__file__).resolve().parents[1]
     cmd = [os.environ.get('MOON', 'moon'), 'run', 'tools/oracle', '--target', args.target]
     result = subprocess.run(cmd, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if result.returncode:
         sys.stderr.write(result.stderr.decode('utf-8', 'replace'))
         raise SystemExit(result.returncode)
-    matrix_cases = metric_cases = 0
+    matrix_cases = summary_cases = metric_cases = 0
     for line in result.stdout.splitlines():
         if not line.strip():
             continue
@@ -113,8 +143,7 @@ def main():
             d, v, h, w = expected_matrix(rows)
             for key, expected in zip(('d', 'v', 'h', 'w'), (d, v, h, w)):
                 compare(item[key], expected, 'matrix/%s/%s/%s/%s' % (n, m, code, key))
-            for minimum, actual in zip((1, 2, 4), item['q']):
-                compare(actual, expected_summary(rows, d, v, w, minimum), 'summary/%s/%s/%s/%s' % (n, m, code, minimum))
+            summary_cases += compare_summaries(item.get('q'), rows, d, v, w, f'summary/{n}/{m}/{code}')
             matrix_cases += 1
         elif item['kind'] == 'distance':
             c, metric = item['case'], item['metric']
@@ -135,8 +164,9 @@ def main():
         else:
             raise AssertionError('unknown oracle record')
     assert matrix_cases == sum(3**(n*m) for n in range(1, 4) for m in range(1, 4))
+    assert summary_cases == matrix_cases * len(MINIMUMS)
     assert metric_cases == 384
-    report = dict(target=args.target, matrix_cases=matrix_cases, summaries=matrix_cases*3,
+    report = dict(target=args.target, matrix_cases=matrix_cases, summaries=summary_cases,
                   metric_cases=metric_cases, mismatches=0,
                   output_sha256=hashlib.sha256(result.stdout).hexdigest())
     if args.report:

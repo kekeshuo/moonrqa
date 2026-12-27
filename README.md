@@ -6,7 +6,7 @@ MoonRQA 将有限时间序列或多维状态轨迹转换为递归矩阵，计算
 
 ## 安装与环境
 
-版本 `0.1.10`，模块 `kekeshuo/moonrqa`，MIT 许可。CSV／JSON 数值解析与摘要校验的修复详见[版本记录](CHANGELOG.md)。
+版本 `0.1.11`，模块 `kekeshuo/moonrqa`，MIT 许可。预言机摘要计数的修复详见[版本记录](CHANGELOG.md)。
 
 当前源码和 CI 配置固定使用 `moon 0.1.20261218`、`moonc 1.0.0-rc3+59b6157b9`、`moonrun 0.1.20261218`，不代表 MoonCakes 服务端实际版本。生产库只依赖该工具链的官方 core。CI 在 Ubuntu 24.04 分别检查、构建、测试并运行 wasm-gc、wasm、js、native；JS 需要 Node.js 22，native 需要平台 C 编译器。Windows 没有 C 编译器时仍可使用前三种目标。
 
@@ -15,7 +15,7 @@ MoonRQA 将有限时间序列或多维状态轨迹转换为递归矩阵，计算
 ```sh
 moon new demo
 cd demo
-moon add kekeshuo/moonrqa@0.1.10
+moon add kekeshuo/moonrqa@0.1.11
 ```
 
 将示例项目根目录的 `moon.pkg` 替换为：
@@ -135,13 +135,16 @@ moon fmt --check
 moon check --deny-warn
 moon build --deny-warn
 moon test --deny-warn
+python scripts/verify_release_docs.py
 python scripts/verify_workflows.py --target wasm-gc
 python scripts/verify_oracle.py --target wasm-gc
 ```
 
 使用 `--target wasm-gc`、`wasm`、`js`、`native` 选择后端。CI 覆盖四个后端的 check/build/test、三个完整工作流、独立预言机、公开所有权边界（含编译负例）和格式／接口检查，见 [ci.yml](.github/workflows/ci.yml)。
 
-当前源码的 72 项 MoonBit 测试覆盖正常路径、数值与资源边界、输入所有权、三值掩码、线段端点、统计分母及报告格式。独立 Python 预言机不调用库实现作为预期值：穷举 21,297 个 1×1 至 3×3 的三值矩阵，比较四种直方图及三个下限下的 63,891 份摘要，另验证 384 个轨迹／距离／目标阈值案例。命令会校验样本数并在任何不一致时失败；这是有界正确性证据，不是全输入证明或代码覆盖率百分比。
+当前源码的 72 项 MoonBit 测试覆盖正常路径、数值与资源边界、输入所有权、三值掩码、线段端点、统计分母及报告格式。独立 Python 预言机不调用库实现作为预期值：穷举 21,297 个 1×1 至 3×3 的三值矩阵，比较四种直方图及线长下限为 1、2、4 时的 63,891 份摘要，另验证 384 个轨迹／距离／目标阈值案例。
+
+预言机先用 0、2、4 份摘要的反例自检，再核对每个矩阵是否恰有 3 份摘要。报告的 `summaries` 只统计实际比对通过的摘要，不含自检。请勿使用 `python -O` 禁用断言。这些检查是有界正确性证据，不是全输入证明或代码覆盖率百分比。
 
 ## 许可、参考与 AI 使用
 

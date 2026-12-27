@@ -1,4 +1,4 @@
-"""Check that the Chinese installation guide installs this module release."""
+"""Check the installation guide and latest changelog entry against this release."""
 import json
 import re
 from pathlib import Path
@@ -14,6 +14,10 @@ def verify(root):
         raise ValueError("README install version differs from module release")
     if "版本 `" + version + "`" not in readme:
         raise ValueError("README release description differs from manifest")
+    changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    latest = re.search(r"^## (\S+)", changelog, re.M)
+    if not latest or latest.group(1) != version:
+        raise ValueError("Latest CHANGELOG version differs from manifest")
     example_package = (root / "tools/readme/moon.pkg").read_text(encoding="utf-8")
     snippets = re.findall(r"^```moonbit\n(.*?)^```", readme, re.M | re.S)
     if not snippets or snippets[0].strip() != example_package.strip():
